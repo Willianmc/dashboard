@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Dashboard – Checklist (ignora datas)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+<style>
+:root{
+  --bg:#0b1020;
+  --panel:#0f1732;
+  --text:#e8ecff;
+  --muted:#a7b0d6;
+  --border:rgba(255,255,255,.10);
+  --good:#2ee59d;
+  --warn:#ffcc66;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial;background:var(--bg);color:var(--text)}
+header{padding:16px;border-bottom:1px solid var(--border)}
+.wrap{max-width:1400px;margin:auto;padding:16px}
+.panel{background:var(--panel);border-radius:14px;padding:14px;margin-bottom:12px;border:1px solid var(--border)}
+textarea{
+  width:100%;min-height:220px;background:#0b1020;color:var(--text);
+  border:1px solid var(--border);border-radius:12px;padding:10px;font-family:monospace;font-size:12px;white-space:pre
+}
+button{
+  padding:10px 14px;border-radius:10px;border:1px solid var(--border);
+  background:rgba(121,167,255,.18);color:var(--text);cursor:pointer;font-weight:600
+}
+small{color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:14px 0}
+.kpi{background:var(--panel);padding:14px;border-radius:14px;border:1px solid var(--border)}
+.kpi .lbl{color:var(--muted);font-size:12px}
+.kpi b{font-size:22px;display:block;margin-top:6px}
+.kpi .sub{color:var(--muted);font-size:12px;margin-top:6px}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px}
+.card{background:var(--panel);padding:12px;border-radius:14px;border:1px solid var(--border)}
+.span-4{grid-column:span 4}
+.span-6{grid-column:span 6}
+.span-8{grid-column:span 8}
+.span-12{grid-column:span 12}
+canvas{height:260px!important}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{border-bottom:1px solid rgba(255,255,255,.10);padding:8px;vertical-align:top}
+th{color:var(--muted);text-align:left;position:sticky;top:0;background:rgba(15,23,50,.95)}
+.tag{
+  display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.04);font-size:11px
+}
+.good{border-color:rgba(46,229,157,.35);background:rgba(46,229,157,.10);color:#b8ffe3}
+.warn{border-color:rgba(255,204,102,.35);background:rgba(255,204,102,.10);color:#ffe8bd}
+.scroll{overflow:auto;max-height:360px;border-radius:12px;border:1px solid rgba(255,255,255,.10)}
+.filters{
+  display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0 0
+}
+input[type="search"], select{
+  background:#0b1020;color:var(--text);
+  border:1px solid var(--border);border-radius:10px;padding:10px;min-width:220px
+}
+.chk{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:12px}
+.pill{padding:2px 8px;border:1px solid var(--border);border-radius:999px;color:var(--muted);font-size:11px}
+@media(max-width:1050px){
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .span-4,.span-6,.span-8,.span-12{grid-column:span 12}
+}
+</style>
+</head>
+
+<body>
+<header>
+  <h2>Dashboard – Checklist (ignora datas)</h2>
+  <small>Itens com datas são mantidos; a data é removida da descrição e não entra na análise.</small>
+</header>
+
+<div class="wrap">
+
+  <div class="panel">
+    <b>1) Cole seus dados no formato livre</b><br>
+    <small>Ex.: Área em uma linha; itens “1 - descrição (15/12) 🆗”. As datas serão removidas do texto.</small>
+    <textarea id="textInput" placeholder="Cole aqui..."></textarea>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+      <button onclick="ingest()">Processar dados</button>
+      <span class="pill" id="pillCount">0 itens</span>
+    </div>
+
+    <div class="filters">
+      <input id="q" type="search" placeholder="Busca inteligente: area:eletrica status:pendente -bote" oninput="applyAll()" />
+      <select id="fArea" onchange="applyAll()"><option value="">Todas as áreas</option></select>
+      <select id="fStatus" onchange="applyAll()">
+        <option value="">Todos os status</option>
+        <option value="Concluído">Concluído</option>
+        <option value="Pendente">Pendente</option>
+      </select>
+
+      <label class="chk"><input type="checkbox" id="onlyPend" onchange="applyAll()"> Somente Pendentes</label>
+      <label class="chk"><input type="checkbox" id="onlyDone" onchange="applyAll()"> Somente Concluídos</label>
+
+      <select id="sortBy" onchange="applyAll()">
+        <option value="pend_first">Ordenar: Pendentes primeiro</option>
+        <option value="area">Ordenar: Área</option>
+        <option value="item">Ordenar: Item</option>
+        <option value="desc">Ordenar: Descrição</option>
+      </select>
+
+      <span class="pill" id="pillFiltered">—</span>
+    </div>
+
+    <div style="margin-top:10px;color:var(--muted);font-size:12px;line-height:1.4">
+      Operadores úteis:
+      <span class="pill">area:...</span>
+      <span class="pill">status:pendente|concluido</span>
+      <span class="pill">item:15</span>
+      <span class="pill">has:emoji</span>
+      <span class="pill">-palavra</span>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Total (filtrado)</div><b id="kTotal">–</b><div class="sub">Itens em tela</div></div>
+    <div class="kpi"><div class="lbl">Concluídos</div><b id="kDone">–</b><div class="sub" id="subDone">—</div></div>
+    <div class="kpi"><div class="lbl">Pendentes</div><b id="kPend">–</b><div class="sub" id="subPend">—</div></div>
+    <div class="kpi"><div class="lbl">Total de áreas</div><b id="kAreas">–</b><div class="sub">Com itens filtrados</div></div>
+    <div class="kpi"><div class="lbl">Backlog médio / área</div><b id="kAvgPend">–</b><div class="sub">Pendentes / áreas</div></div>
+    <div class="kpi"><div class="lbl">Top área (pendência)</div><b id="kTopArea">–</b><div class="sub" id="kTopAreaSub">—</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card span-4"><canvas id="donut"></canvas></div>
+    <div class="card span-4"><canvas id="barPendArea"></canvas></div>
+    <div class="card span-4"><canvas id="stackArea"></canvas></div>
+
+    <div class="card span-8">
+      <h3 style="margin:0 0 8px;font-size:13px">Pareto – Pendências por área (80/20)</h3>
+      <canvas id="pareto"></canvas>
+    </div>
+
+    <div class="card span-4">
+      <h3 style="margin:0 0 8px;font-size:13px">Distribuição do backlog por área</h3>
+      <div class="scroll">
+        <table id="tblResumo">
+          <thead>
+            <tr><th>Área</th><th>Pendentes</th><th>% backlog</th><th>% acum.</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card span-12">
+      <h3 style="margin:0 0 8px;font-size:13px">Lista operacional</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Área</th><th>Item</th><th>Descrição (sem datas)</th><th>Status</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+let charts=[];
+function clearCharts(){charts.forEach(c=>c.destroy());charts=[];}
+
+let RAW = [];
+let VIEW = [];
+
+function normalize(s){
+  return String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+}
+function isAreaHeader(line){ return line && !/^\d/.test(line); }
+
+function statusFromText(t){
+  const s = normalize(t);
+  if(s.includes("🆗")||s.includes("✅")||/\bok\b/.test(s)) return "Concluído";
+  return "Pendente";
+}
+
+function stripDates(text){
+  return String(text||"")
+    .replace(/\(\s*\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\s*\)/g, "")
+    .replace(/\s{2,}/g," ")
+    .trim();
+}
+
+function ingest(){
+  const text=document.getElementById("textInput").value;
+  const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+
+  let area="(Sem área)";
+  RAW = [];
+
+  for(const line of lines){
+    if(isAreaHeader(line)){ area=line; continue; }
+
+    const m=line.match(/^(\d+)\s*[-–—]\s*(.+)$/);
+    if(!m) continue;
+
+    const item=m[1];
+    const desc=m[2];
+
+    const descNoDates = stripDates(desc);
+
+    RAW.push({
+      area,
+      item,
+      descClean: stripDates(desc)
+        .replace(/[🆗✅]/g,"")
+        .replace(/\bok\b/gi,"")
+        .trim(),
+      rawDescNoDates: descNoDates.trim(),
+      status: statusFromText(desc),
+      hasEmoji: /[🆗✅]/.test(desc) || /\bok\b/i.test(desc),
+      search: normalize(area+" "+item+" "+descNoDates)
+    });
+  }
+
+  document.getElementById("pillCount").textContent = `${RAW.length} itens`;
+  populateAreaFilter();
+  applyAll();
+}
+
+function populateAreaFilter(){
+  const sel=document.getElementById("fArea");
+  const areas=[...new Set(RAW.map(x=>x.area))].sort((a,b)=>a.localeCompare(b));
+  sel.innerHTML = `<option value="">Todas as áreas</option>` + areas.map(a=>`<option>${a}</option>`).join("");
+}
+
+function parseSmartQuery(q){
+  const out = { includeTerms:[], excludeTerms:[], area:null, status:null, item:null, hasEmoji:null };
+  const tokens = String(q||"").trim().split(/\s+/).filter(Boolean);
+
+  for(const tok of tokens){
+    if(tok.startsWith("-") && tok.length>1){
+      out.excludeTerms.push(normalize(tok.slice(1)));
+      continue;
+    }
+    const m = tok.match(/^(\w+)\:(.+)$/);
+    if(m){
+      const key=normalize(m[1]);
+      const val=m[2].trim();
+      const vN=normalize(val);
+
+      if(key==="area"||key==="setor"){
+        out.area = vN;
+      }else if(key==="status"){
+        if(vN.startsWith("pend")) out.status="Pendente";
+        else if(vN.startsWith("conc")||vN.startsWith("done")) out.status="Concluído";
+      }else if(key==="item"||key==="id"){
+        out.item = val.replace(/\D/g,"");
+      }else if(key==="has"){
+        if(vN.includes("emoji")||vN.includes("ok")) out.hasEmoji = true;
+      }else{
+        out.includeTerms.push(normalize(tok));
+      }
+      continue;
+    }
+    out.includeTerms.push(normalize(tok));
+  }
+  return out;
+}
+
+function applyAll(){
+  const q = document.getElementById("q").value;
+  const fArea = document.getElementById("fArea").value;
+  const fStatus = document.getElementById("fStatus").value;
+  const onlyPend = document.getElementById("onlyPend").checked;
+  const onlyDone = document.getElementById("onlyDone").checked;
+  const sortBy = document.getElementById("sortBy").value;
+
+  const sq = parseSmartQuery(q);
+
+  VIEW = RAW.filter(x=>{
+    if(fArea && x.area !== fArea) return false;
+    if(fStatus && x.status !== fStatus) return false;
+    if(onlyPend && x.status !== "Pendente") return false;
+    if(onlyDone && x.status !== "Concluído") return false;
+
+    if(sq.area && !normalize(x.area).includes(sq.area)) return false;
+    if(sq.status && x.status !== sq.status) return false;
+    if(sq.item && x.item !== sq.item) return false;
+    if(sq.hasEmoji === true && !x.hasEmoji) return false;
+
+    for(const t of sq.includeTerms){
+      if(!t) continue;
+      if(!x.search.includes(t)) return false;
+    }
+    for(const t of sq.excludeTerms){
+      if(!t) continue;
+      if(x.search.includes(t)) return false;
+    }
+    return true;
+  });
+
+  VIEW.sort((a,b)=>{
+    if(sortBy==="pend_first"){
+      const sa = a.status==="Pendente"?0:1;
+      const sb = b.status==="Pendente"?0:1;
+      if(sa!==sb) return sa-sb;
+      if(a.area!==b.area) return a.area.localeCompare(b.area);
+      return Number(a.item)-Number(b.item);
+    }
+    if(sortBy==="area"){
+      const c = a.area.localeCompare(b.area);
+      if(c!==0) return c;
+      return Number(a.item)-Number(b.item);
+    }
+    if(sortBy==="item") return Number(a.item)-Number(b.item);
+    if(sortBy==="desc") return a.descClean.localeCompare(b.descClean);
+    return 0;
+  });
+
+  document.getElementById("pillFiltered").textContent = `${VIEW.length} exibidos`;
+  renderDashboard(VIEW);
+}
+
+function renderDashboard(data){
+  clearCharts();
+
+  const total=data.length;
+  const done=data.filter(x=>x.status==="Concluído").length;
+  const pend=total-done;
+  const pctDone = total ? (done/total*100) : 0;
+  const pctPend = total ? (pend/total*100) : 0;
+
+  const areas=[...new Set(data.map(x=>x.area))];
+  const totalAreas=areas.length;
+
+  const pendByArea = {};
+  areas.forEach(a=>pendByArea[a]=0);
+  data.forEach(x=>{ if(x.status==="Pendente") pendByArea[x.area]=(pendByArea[x.area]||0)+1; });
+
+  const totalPend = Object.values(pendByArea).reduce((a,b)=>a+b,0);
+  const avgPend = totalAreas ? totalPend/totalAreas : 0;
+
+  let topArea="—", topVal=0;
+  for(const [a,v] of Object.entries(pendByArea)){ if(v>topVal){ topVal=v; topArea=a; } }
+  const topPct = totalPend ? (topVal/totalPend*100) : 0;
+
+  document.getElementById("kTotal").innerText=total;
+  document.getElementById("kDone").innerText=done;
+  document.getElementById("kPend").innerText=pend;
+  document.getElementById("kAreas").innerText=totalAreas;
+  document.getElementById("kAvgPend").innerText=avgPend.toFixed(1);
+  document.getElementById("kTopArea").innerText=topArea;
+  document.getElementById("kTopAreaSub").innerText = topArea==="—" ? "Sem pendências" : `${topVal} pendentes • ${topPct.toFixed(0)}% do backlog`;
+  document.getElementById("subDone").innerText = `${pctDone.toFixed(0)}% concluído`;
+  document.getElementById("subPend").innerText = `${pctPend.toFixed(0)}% pendente`;
+
+  charts.push(new Chart(donut,{
+    type:"doughnut",
+    data:{labels:["Concluído","Pendente"],datasets:[{data:[done,pend]}]},
+    options:{plugins:{legend:{labels:{color:"#a7b0d6"}}}}
+  }));
+
+  const sortedPend = Object.entries(pendByArea).sort((a,b)=>b[1]-a[1]).filter(([,v])=>v>0);
+
+  charts.push(new Chart(barPendArea,{
+    type:"bar",
+    data:{labels:sortedPend.map(([a])=>a),datasets:[{label:"Pendentes",data:sortedPend.map(([,v])=>v)}]},
+    options:{plugins:{legend:{labels:{color:"#a7b0d6"}}}}
+  }));
+
+  charts.push(new Chart(stackArea,{
+    type:"bar",
+    data:{
+      labels:areas,
+      datasets:[
+        {label:"Concluído",data:areas.map(a=>data.filter(x=>x.area===a&&x.status==="Concluído").length),stack:"s"},
+        {label:"Pendente",data:areas.map(a=>data.filter(x=>x.area===a&&x.status==="Pendente").length),stack:"s"}
+      ]
+    },
+    options:{plugins:{legend:{labels:{color:"#a7b0d6"}}},scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true}}}
+  }));
+
+  // Pareto
+  const paretoLabels = sortedPend.map(([a])=>a);
+  const paretoVals = sortedPend.map(([,v])=>v);
+  const paretoSum = paretoVals.reduce((a,b)=>a+b,0) || 1;
+  let acc=0;
+  const paretoCum = paretoVals.map(v => (acc+=v, Math.round(acc/paretoSum*100)));
+
+  charts.push(new Chart(pareto,{
+    data:{
+      labels:paretoLabels,
+      datasets:[
+        {type:"bar",label:"Pendentes",data:paretoVals,yAxisID:"y"},
+        {type:"line",label:"% acumulada",data:paretoCum,yAxisID:"y1",tension:.25}
+      ]
+    },
+    options:{plugins:{legend:{labels:{color:"#a7b0d6"}}},scales:{y1:{position:"right",min:0,max:100}}}
+  }));
+
+  // Resumo por área
+  const resumoBody = document.querySelector("#tblResumo tbody");
+  resumoBody.innerHTML="";
+  let cum=0;
+  sortedPend.forEach(([a,v])=>{
+    const pct = totalPend ? (v/totalPend*100) : 0;
+    cum += pct;
+    resumoBody.innerHTML += `<tr><td>${a}</td><td>${v}</td><td>${pct.toFixed(0)}%</td><td>${cum.toFixed(0)}%</td></tr>`;
+  });
+  if(!sortedPend.length){
+    resumoBody.innerHTML = `<tr><td colspan="4" style="color:var(--muted)">Sem pendências nas condições atuais</td></tr>`;
+  }
+
+  // Tabela operacional
+  const tbody=document.getElementById("tbody");
+  tbody.innerHTML="";
+  data.forEach(x=>{
+    const cls = x.status==="Concluído" ? "tag good" : "tag warn";
+    tbody.innerHTML += `
+      <tr>
+        <td>${x.area}</td>
+        <td>${x.item}</td>
+        <td>${x.descClean}</td>
+        <td><span class="${cls}">${x.status}</span></td>
+      </tr>`;
+  });
+}
+</script>
+</body>
+</html>
